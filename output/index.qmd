@@ -1,0 +1,425 @@
+---
+title: "Trabajo R - Parte IV"
+author: "Javiera Nahuelñir"
+format: html
+editor: visual
+bibliography: referencias.bib
+---
+
+## La educación cívica parte IV.
+
+La educación cívica ha sido comprendida como un conjunto de conocimientos, habilidades y disposiciones orientadas a la formación de ciudadanos capaces de participar de manera informada y activa en la vida democrática. En este ámbito, no solo implica la adquisión de información sobre contenidos de instituciones políticas participantes dentro de nuestro país, sino que también el desarrollo de actitudes vinculadas al compromiso cívico y la participación política.
+
+En el caso de nuestro país, la importancia de la educación cívica ha sido reconocida institucionalmente mediante La Ley 20.911, promulgada en el 2016, durante el gobierno de Michelle Bachelet, la cual establece la implementación obligatoria de planes de formación ciudadana en los establecimientos educacionales . Esta ley cuenta con 9 objetivos principales, que sin embargo, 3 serán relevantes en esta investigación. Los cuales indican que La Ley 20.911 tiene como propositó:
+
+“Fomentar en los estudiantes el ejercico de una ciudadanía crítica, responsable, respetuosa, abierta y creativa”; “Promover el conocimiento, comprensión y análisis del Estado de Derecho y de la institucionalidad local, regional y nacional, y la formación de virtudes cívicas en los estudiantes”; “Fomentar la participación de los estudiantes en temas de interés público” ([*Ley 20.911*, n.d.](https://javieranahuelnir0-star.github.io/OPT.E-C/#ref-ley20.911))
+
+```{r}
+#| echo: FALSE
+#| message: false
+#| warning: false
+library(modelsummary)
+library(haven)
+library(dplyr)
+library(ggplot2)
+library(knitr)
+library(psych)
+library(corrplot)
+library(reshape2)
+library(forcats)
+library(ggeffects)
+
+```
+
+```{r}
+#| echo: FALSE
+#| message: false
+#| warning: false
+datos <- read_sav("C:/Users/Eliezer/Desktop/Trabajo 3 OPT/input/ELSOC20162022.sav")
+
+data <- datos %>% 
+  rename(
+    interes_politica   = c13,
+    edad               = m0_edad,
+    educacion          = m01,
+    participacion      = c22,
+    asistencia_marchas = c08_02,
+    sexo               = m0_sexo
+  ) %>%
+  select(edad, interes_politica, educacion, participacion, asistencia_marchas, sexo) %>%
+  mutate(
+    interes_politica   = ifelse(interes_politica < 0, NA, interes_politica),
+    participacion      = ifelse(participacion < 0, NA, participacion),
+    asistencia_marchas = ifelse(asistencia_marchas < 0, NA, asistencia_marchas),
+    edad               = ifelse(edad < 0, NA, edad),
+    sexo               = ifelse(sexo < 0, NA, sexo)
+  ) %>%
+  filter(edad >= 18 & edad <= 29)
+data$sexo <- factor(data$sexo, levels = c(1,2), labels = c("Hombre", "Mujer"))
+data$educacion <- as.factor(data$educacion)
+levels(data$educacion) <- c(
+  "NA", "NA", "NA", "NA",
+  "Sin estudios",         
+  "Basica Incompleta",   
+  "Basica Completa",      
+  "Media Incompleta",     
+  "Media Completa",       
+  "Educacion Superior"    
+)
+data$educacion[data$educacion == "NA"] <- NA
+data$educacion <- droplevels(data$educacion)
+mod_e  <- lm(participacion ~ educacion, data = data)
+mod_e2 <- lm(participacion ~ educacion + sexo, data = data)
+mod_e3 <- lm(participacion ~ educacion + sexo + edad, data = data)
+```
+
+```{r}
+#| echo: FALSE
+#| message: false
+#| warning: false
+data <- data %>%
+  mutate(
+    interes_politica = as.numeric(interes_politica),
+    participacion = as.numeric(participacion),
+    asistencia_marchas = as.numeric(asistencia_marchas)
+  )
+data <- data %>%
+  mutate(
+    participacion_politica = rowMeans(
+      select(., interes_politica, participacion, asistencia_marchas),
+      na.rm = TRUE
+    )
+  )
+head(data$participacion_politica)
+summary(data$participacion_politica)
+
+```
+
+## Modelo de regresión lineal
+
+Tras el análisis descriptivo y de correlaciones realizado en el trabajo anterior, se vuelve fundamental dar un paso hacia el análisis explicativo. Si bien las correlaciones previas nos permitieron identificar como se mueven las variables de manera conjunta, estas no logran determinar la magnitud ni la dirección del efecto de una variable sobre otra, ni tampoco aislar el dicho efecto cuando intervienen otros factores. En este sentido la regresión lineal, se constituye como una herramienta metodológica clave, esta técnica permitirá estimar de manera precisa la asociación entre el nivel educativo y el comportamiento político juvenil, evaluando si mayores niveles educacionales se relacionan con un mayor interés o participación política controlando por otras variables intervenientes.
+
+### Estrategia de modelos
+
+Para examinar de manera rigurosa el impacto de la educación en el comportamiento político juvenil, el análisis explicativo no se limitara a un único modelo, sino que se optara por una estrategia de modelación secuencial a través de la estimación de tres modelos de regresión lineal diferentes. Esta decisión fue tomada, ya que permite aislar el efecto de la variable explicativa principal y observar como se comporta al introducir algun factor de control.
+
+#### Modelo 1: Educación
+
+En primer lugar, se estimará un modelo bivariado que incluye únicamente el índice de participación política en función del nivel educativo. El objetivo de este primer paso es evaluar el impacto directo de la educación, estableciendo una línea de base para conocer la magnitud y dirección de su efecto sin la intervención de otras variables
+
+```{r}
+#| echo: FALSE
+#| message: false
+#| warning: false
+mod_e <- lm(participacion_politica ~ educacion, data = data)
+summary(mod_e)
+```
+
+```{r}
+#| echo: FALSE
+#| message: false
+#| warning: false
+modelsummary(mod_e,
+            stars = TRUE,
+            statistic = "std.error",
+            title = "Regresión Lineal: PP y educación")
+table(data$educacion)
+table(datos$m01)
+```
+
+Una vez realizados los códigos correspondientes, se analiza que el impacto del nivel educacional en la partipación política de la juventud, con una estimación de un modelo de regresión lineal por mínimos cuadrados ordinarios. Dado que la educación es una variable categórica, el programa R seleccionó el nivel de "sin estudios" como la categoría de referencia. Por lo cual, se realizaran algunas comparaciones en base a esta.
+
+En primer lugar, el intercepto del modelo, el cual corresponde a B = 1.663, con un p\<0.001, representa el promedio estimado de participación política para aquellos jóvenes que no poseen ningún tipo de estudios. Siendo el valor de comparación contra el cual se evalúan los demás niveles educativos correspondientes.
+
+### Efectos por nivel educativo
+
+1.  Educación básica: Los jóvenes con educación basica incompleta aumentan su participacion en 0.338 puntos, mientras que quienes alcanzaron la basica completa muestran un aumento de 0.196 puntos
+2.  Educación media: Dentro de los valores, se observa un salto importante en la enseñanza media, ya que los jóvenes con media incompleta participan 0.682 puntos más, y aquellos con media completa aumentan en 0.656 puntos respecto al grupo
+3.  Educación superior: Este nivel nos presenta el impacto más fuerte y marcado de todo el modelo. Ya que, los jóvenes que accedieron a la educación superior incrementan su participación política en 1.115 puntos respecto a los jóvenes sin estudios.
+
+Por otro lado, el poder explicativo del R2, el cual corresponde a 0.107, determina e indica que el nivel educacional por sí solo explica el 10.7% de la variablidad en la participación juvenil.
+
+Por lo cual, los datos nos presentan de forma contundente que el nivel educacional es un predictor estadísticamente significativo para entender el comportamiento de la variable dependiente en los jovenes de 18 a 29 años. Esto, puede estar relacionado a que a medida que los jóvenes avanzan en su trayectoría educativa, experimentan una transformación sustantiva en sus destrezas cognitivas y su exposición a discursos políticos.
+
+Debemos considerar, que el colegio y organismos de educación superior no solo instruyen, sino que amplían el tejido social de los sujetos, insertándolos en redes mas densas y diversas permitiendo así una mayor participación y pensamiento político.
+
+```{r}
+#| echo: FALSE
+#| message: false
+#| warning: false
+nuevos_nombres <- c(
+  "educacionBasica Incompleta" = "Básica Incompleta",
+  "educacionBasica Completa"   = "Básica Completa",
+  "educacionMedia Incompleta"  = "Media Incompleta",
+  "educacionMedia Completa"    = "Media Completa",
+  "educacionEducacion Superior" = "Educación Superior"
+)
+modelplot(mod_e, coef_map = nuevos_nombres) +
+  geom_vline(xintercept = 0, color = "skyblue", linetype = "dashed") +
+  labs(
+    title = "Efecto del Nivel Educativo en la Participación",
+    subtitle = "Modelo de Regresión Lineal OLS (Jóvenes 18-29 años)",
+    x = "Efecto Estimado (Coeficiente Beta)",
+    y = "Nivel Educacional",
+    caption = "Nota: El grupo de referencia (0) es 'Sin estudios'. Los intervalos representan el 95% de confianza."
+  ) +
+theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 14),
+    axis.text.y = element_text(size = 11),
+    panel.grid.minor = element_blank()
+  )
+```
+
+#### Modelo 2: Sexo
+
+En segundo lugar, se incorporara la variable sexo al modelo. Esta adición se justifica por la necesidad de evaluar si las diferencias en la participación política estan influenciadas por brechas de género persistentes en la socialización política juvenil, verificando si el efecto de la educación se mantiene constante tras controlar por esta variable.
+
+```{r}
+#| echo: FALSE
+#| message: false
+#| warning: false
+nombres_grafico <- c(
+  "educacionBasica Incompleta" = "Básica Incompleta",
+  "educacionBasica Completa"   = "Básica Completa",
+  "educacionMedia Incompleta"  = "Media Incompleta",
+  "educacionMedia Completa"    = "Media Completa",
+  "educacionEducacion Superior" = "Educación Superior",
+  "sexoMujer"                  = "Mujer (vs. Hombre)"
+)
+modelplot(list("Modelo 1: Solo Educación" = mod_e, "Modelo 2: Con Sexo" = mod_e2), 
+          coef_map = nombres_grafico) +
+  geom_vline(xintercept = 0, color = "red", linetype = "dashed") +
+  labs(
+    title = "Comparación de Efectos: Educación y Sexo en la Participación",
+    subtitle = "Modelos de Regresión Lineal OLS Comparados",
+    x = "Efecto Estimado (Coeficiente Beta)",
+    y = "Variables",
+    color = "Modelos",
+    caption = "Nota: El Modelo 2 utiliza una submuestra menor (N=1643) debido al borrado de valores perdidos."
+  ) +
+  scale_color_manual(values = c("Modelo 1: Solo Educación" = "#3182bd", "Modelo 2: Con Sexo" = "#e6550d")) +
+theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 13),
+    legend.position = "bottom", 
+    panel.grid.minor = element_blank()
+  )
+```
+
+En esta muestra de jóvenes, el sexo no es una variable estadísticamente significativa (0.087) para explicar el nivel de participación. Ya que, controlando por educación, hombres y mujeres jóvenes participan practicamente al mismo nivel, suponiendo así que el género no genera una brecha real por si sola.
+
+Sin embargo, hay un punto llamativo en los coeficientes de la educación al integrar la variable sexo. Ya que, aunque los números se movieron un poco, la educación superior (por ejemplo), bajo de 1.115 a 0.898, aunque siguen siendo positivos y significativos. Esto nos demuestra, que el impacto de la educación es robusto, significando asi que la variable tiene un efecto real por sí mismo en la vida de los jóvenes y no escondida en un efecto de género.
+
+Por otro lado, existe un detalle en la muestra, debido a que el modelo 1 tiene 2.170 personas y en el modelo 2 hay 1.643 personas. Lo cual, representa los valores perdidos en la variable sexo, donde posiblemente hubieron jovenes que en la pregunta no respondieron. Por lo que, al cambiar de manera drastica el grupo de personas, el calculo de la varianza cambia por completo, por lo cual el R2 baja a 0.047, calculando asi el modelo nuevo con una submuestra más pequeña y homogénea.
+
+#### Modelo 3: Edad
+
+Finalmente, el tercer modelo integra la variable edad. Dado que el comportamiento y el interés político suelen transformarse a medida que los jóvenes transitan hacia la adultez y adquieren mayores responsabilidades ciudadanas. Por lo cual, controlar por la edad permite asegurar que el efecto de la educación no es un mero reflejo de la madurez cronológica del encuestado
+
+```{r}
+#| echo: FALSE
+#| message: false
+#| warning: false
+mod_e3 <- lm(participacion ~ educacion + sexo + edad, data = data)
+nuevos_nombres <- c(
+  "(Intercept)" = "(Intercepto): Sin estudios / Hombre / 0 años",
+  "educacionBasica Incompleta" = "Básica Incompleta",
+  "educacionBasica Completa"   = "Básica Completa",
+  "educacionMedia Incompleta"  = "Media Incompleta",
+  "educacionMedia Completa"    = "Media Completa",
+  "educacionEducacion Superior" = "Educación Superior",
+  "sexoMujer"                  = "Mujer (vs. Hombre)",
+  "edad"                       = "Edad (en años)"
+)
+modelsummary(list("Modelo 1" = mod_e, "Modelo 2" = mod_e2, "Modelo 3" = mod_e3), 
+             stars = TRUE, 
+             coef_map = nuevos_nombres,
+             title = "Modelos de Regresión Lineal OLS Comparados (Tres Modelos)")
+```
+
+Dentro del modelo 3, el coeficiente de la edad se encuetra en -0.026. Lo cual, significa que a medida que los jóvenes cumplen más años, el nivel de participación disminuye levemente. Lo que resulta interesante debido a que durante la juventud temprana, los sujetos suelen estar mas vinculados a movilizaciones estudiantiles o espacios de alta efervescencia colectiva. Sin embargo, a medida que avanzan los años, entran al mercado laboral, asumiendo responsabilidades económicas o familiares, lo cual estaría relacionado a la domesticación, lo que reduce el tiempo disponible para invlucrarse en el espacio público
+
+```{r}
+#| echo: FALSE
+#| message: false
+#| warning: false
+nombres_grafico3 <- c(
+  "educacionBasica Incompleta" = "Básica Incompleta",
+  "educacionBasica Completa"   = "Básica Completa",
+  "educacionMedia Incompleta"  = "Media Incompleta",
+  "educacionMedia Completa"    = "Media Completa",
+  "educacionEducacion Superior" = "Educación Superior",
+  "sexoMujer"                  = "Mujer (vs. Hombre)",
+  "edad"                       = "Edad (en años)"
+)
+modelplot(list("Mod 1: Solo Educación" = mod_e, 
+               "Mod 2: Con Sexo" = mod_e2, 
+               "Mod 3: Con Sexo y Edad" = mod_e3), 
+          coef_map = nombres_grafico3) +
+geom_vline(xintercept = 0, color = "black", linetype = "dashed", alpha = 0.5) +
+  labs(
+    title = "Evolución de los Efectos en la Participación",
+    subtitle = "Comparación de los Modelos de Regresión 1, 2 y 3 (OLS)",
+    x = "Efecto Estimado (Coeficiente Beta)",
+    y = "Variables del Modelo",
+    color = "Modelos Estimados",
+    caption = "Nota: Los intervalos representan el 95% de confianza. El cero indica ausencia de efecto."
+  ) +
+scale_color_manual(values = c(
+    "Mod 1: Solo Educación"  = "#3182bd",  # Azul
+    "Mod 2: Con Sexo"        = "#e6550d",  # Naranja
+    "Mod 3: Con Sexo y Edad" = "#31a354"   # Verde
+  )) +
+theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 13),
+    legend.position = "bottom",
+    panel.grid.minor = element_blank()
+  )
+```
+
+```{r}
+#| echo: FALSE
+#| message: false
+#| warning: false
+predicciones_educ <- predict_response(mod_e3, terms = "educacion")
+ggplot(predicciones_educ, aes(x = x, y = predicted)) +
+geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2, color = "#2c3e50", size = 0.8) +
+  geom_point(color = "#e6550d", size = 4) +
+  geom_line(aes(group = 1), color = "#e6550d", linetype = "dashed", alpha = 0.5) +
+  scale_x_discrete(labels = c(
+    "Sin estudios" = "Sin estudios",
+    "Basica Incompleta" = "Básica Incompleta",
+    "Basica Completa" = "Básica Completa",
+    "Media Incompleta" = "Media Incompleta",
+    "Media Completa" = "Media Completa",
+    "Educacion Superior" = "Educación Superior"
+  )) +
+  labs(
+    title = "Valores Predichos de Participación según Trayectoria Educativa",
+    subtitle = "Efectos marginales estimados a partir del Modelo 3 (Controles: Sexo y Edad)",
+    x = "Nivel Educativo Alcanzado",
+    y = "Puntaje Predicho de Participación Política",
+    caption = "Nota: Las barras verticales representan los intervalos de confianza al 95%."
+  ) +
+ theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 12),
+    axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1), 
+    panel.grid.minor = element_blank()
+  )
+```
+
+### Conclusión general de los modelos de regresión
+
+El análisis de los tres modelos de regresión lineal proporciona un respaldo empírico fundamental a los planteamientos teóricos vistos en la primera parte de esta investigación, permitiendo operacionalizar como la trayectoría educativa con la formación ciudadana, se traduce en un comportamiento político activo en las juventudes chilenas.
+
+En primer lugar, los resultados validan la premisa de que el paso por el sistema escolar y superior no se limita a una transmisión instrumental de contenidos, sino que actúa como el catalizador de las "bases de la participación política" (mencionado en la primera investigación). La progresión positiva y altamente significativa de los coeficientes educativos respecto a la categoría base correspondiente a "sin estudios", demuestra que a mayor exposición al sistema de la educación ciudadana, mayor es el involucramiento de los jóvenes. Esto cobra un sentido profundo a la luz de la ley 20.911, ya que cada peldaño educativo alcanzado representa una mayor acumulación de estas competencias cognitivas y disposiciones actitudinales que presenta la ley, tal como; fomentar la participación en temas de interés público.
+
+Según los datos presentados, el impacto alcanza su cénit en el nivel de educación superior con un B de 0.963, consolidándose como un espacio institucional más potente para el desarrollo de una ciudadanía crítica, responsable y abierta, tal como estipulan los objetivos de la ley. Esto ocurre, ya que el tránsito por la educación superior potencia la capacidad de deliberación y la autoeficacia, dotando a los sujetos de la confianza necesaria para involucrarse activamente en la esfera pública, lo cual según Habermas corresponde a "un espacio social, donde se tematiza, se manifiesta y se conversan los temas de interés políticos" @habermas
+
+En segundo lugar, el análisis de variables demográficas de control enriquece la discusión sobre el contexto de los jovenes en Chile. Ya que, por un lado, que la variable de sexo no resulte estadísticamente significativa sugiere que los planes de formación ciudadana y la competencia transmitidas por el sistema escolar operan de manera transversal. Por lo que, la educación cívica actual en Chile parece actuar como un factor de igualación que neutraliza brechas de género, debido a que promueve las disposiciones hacia la participación de forma homogénea en hombres y mujeres jóvenes.
+
+Por otro lado, el hallazgo de un efecto significativo y negativo en la edad, dialoga directamente con lo planteado por Alscher (parte I), quienes rescatan que las actitudes políticas se manifiestan con fuerza durante la adolescencia y juventud temprana. En nuestro país, este tramo inicial coincida con la salida del espacio escolar a un tránsito universitario, donde existen momentos de alta efervescencia donde se comienzan a expresar nuevas formas de involucramiento que van más allá de mecanismos tradicionales. Sin embargo, a medida que los jóvenes avanzan en su edad, la inserción al mercado laborar y nuevas responsabilidades adultas parecen generar un efecto de repliegue o desgaste al impulso cívico inicial, reduciendo sutilmente los niveles de participación.
+
+Por lo cual, los modelos de regresión confirman que el espíritu de la Ley 20.911 se sostiene. Es de suma relevancia, considerar que el sistema educativo formal es el vector estructural determinante para robustecer la motivación y las habilidades necesarias para la visa. Y, aunque las dinámicas de la edad impongan barreras temporales al avanzar los años, la acumulación de experiencias formativas permanece como un pilar fundamental que sostiene el compromiso democrático y define las diversas formas de comportamiento político en la juventud chilena
+
+## Regresión logística
+
+La regresión logística es una técnica de análisis multivariado que se utiliza cuando la variable dependiente es dicotómica, es decir, cuando solo puede tomar dos valores, generalmente representados como 0 y 1. Según Chitarroni (2002), este modelo tiene un propósito tanto explicativo como predictivo, ya que permite estimar la probabilidad de que ocurra un determinado evento, y, al mismo tiempo, identificar cuáles variables influyen en el aumento o disminución de ciha probabilidad. @chitarroni2002
+
+Los resultados se presentan mediante odds ratios. De acuerdo con Chitarroni (2002), un odds ratio giual a 1 indica que la variable no produce cambios en la probabilidad del evento. Ya que, valores superiores a 1 indican un aumento de las probabilidades de asistir a marchas, mientras que valores inferiores a 1 indican una disminucion de dichas probabilidades. Asimismo, la significación estadística permite determinar si el efecto observado es suficientemente consistente como para descartar que se deba al azar. @chitarroni2002
+
+Por lo tanto, en simples palabras: este modelo permite identificar qué características sociodemográficas se asocian con una mayor o menor probabilidad de participacion en marchas, manteniendo constantes las demas variables incluidas en el analisis.
+
+#### ¿Cuáles son las variables independientes?
+
+Para cumplir con lo que exige la pauta, se dejaron exactamente las mismas variables utilizadas anteriormente para que la comparación sea más limpia.
+
+1.  Educación: Es una variable categórica que dentro de la base de datos va desde sin estudios hasta la educación superior.
+2.  Sexo: Variable dicotómica de hombre o mujer
+3.  Edad: Corresponde a una variable continua, en donde se escogió la edad de 18 a 29 años
+
+```{r}
+#| label: modelo-logistico
+#| echo: false
+#| message: false
+#| warning: false
+
+data <- data %>%
+  mutate(
+    marcho_binaria = ifelse(asistencia_marchas == 1, 0, 1)
+  )
+
+mod_logit <- glm(
+  marcho_binaria ~ educacion + sexo + edad,
+  data = data,
+  family = binomial(link = "logit")
+)
+
+nombres_logit <- c(
+  "(Intercept)" = "(Intercepto)",
+  "educacionBasica Incompleta" = "Básica Incompleta",
+  "educacionBasica Completa" = "Básica Completa",
+  "educacionMedia Incompleta" = "Media Incompleta",
+  "educacionMedia Completa" = "Media Completa",
+  "educacionEducacion Superior" = "Educación Superior",
+  "sexoMujer" = "Mujer (vs. Hombre)",
+  "edad" = "Edad (en años)"
+)
+
+modelsummary(
+  list("Modelo 4: Logístico (OR)" = mod_logit),
+  stars = TRUE,
+  coef_map = nombres_logit,
+  exponentiate = TRUE,
+  title = "Regresión Logística para la Probabilidad de Participación en Marchas"
+)
+```
+
+#### Resultados
+
+Se estimó una regresión logística para analizar los factores asociados a la probabilidad de participar en marchas. Donde la variable dependiente fue recodificada de forma dicotomica, donde 0 corresponde a quienes nunca participan en marchas y 1 a quienes participan al menos alguna vez. De acuerdo con @chitarroni2002, la regresión logística permite estimar la probabilidad de ocurrencia de un evento y determinar el peso que tienen distintas variables independientes sobre dicha probabilidad.
+
+Los resultados nos indican que el nivel educativo es la variable que presenta la asociación mas importante con la participación en marchas. Tomando como categoría de referencia a las personas sin educación, quienes poseen educación superior presentan odds de participación 3.778 mayor. De igual manera, quienes tienen educación media completa presentan odds de 2.81 veces mayores. Estos resultados nos sugieren que, a medida que aumenta el nivel educativo, también aumenta la probabilidad de participar en marchas.
+
+Respecto al sexo, las mujeres presentan menores odds de participacion que los hombres con un odds de 0.775, lo que indica una reduccion del 24,5 en las odds de participar en marchas en comparación con los hombres manteniendo constantes las demás variables del modelo.
+
+En cuanto la edad, se observa una asociación negativa, lo que implica que por cada año adicional de edad los odds de participar en marchas disminuyen aproximadamente un 3,1%.
+
+En términos generales, los resultados respaldan la idea de que la educación constituye un factor relevante para la participación política y el compromiso cívico. En este sentido, los hallazgos son coherentes con los objetivos planteados por la ley 20.911, particularmente aquellos orientados a fomentar una ciudadania critica, responsable y participativa, asi como a promover el interés de los estudiantes por los asuntos públicos. Si bien el modelo mide el nivel educativo y no directamente la educación cívica, la asociación positiva observada entre educación y participación en marchas sugiere que los procesos educativos pueden contribuir al desarrollo de habilidades, conocimientos y disposiciones que favorecen el involucramiento ciudadano en la vida democratica. De esta manera, los resultados refuerzan la relevancia de la formación ciudadana como herramienta para promover una participación política activa dentro de la sociedad, al igual que un pensamiento crítico dentro de las juventudes
+
+```{r}
+#| label: grafico-logistico-predichos
+#| echo: false
+#| message: false
+#| warning: false
+predicciones_logit <- ggpredict(mod_logit, terms = "educacion")
+ggplot(predicciones_logit, aes(x = x, y = predicted)) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.2, color = "#1a5276", size = 0.8) +
+geom_point(color = "#2e86c1", size = 4) +
+geom_line(aes(group = 1), color = "#2e86c1", linetype = "dashed", alpha = 0.5) +
+scale_y_continuous(limits = c(0, 1), labels = scales::percent) +
+  scale_x_discrete(labels = c(
+    "Sin estudios" = "Sin estudios",
+    "Basica Incompleta" = "Básica Incompleta",
+    "Basica Completa" = "Básica Completa",
+    "Media Incompleta" = "Media Incompleta",
+    "Media Completa" = "Media Completa",
+    "Educacion Superior" = "Educación Superior"
+  )) +
+  labs(
+    title = "Probabilidad Predicha de Asistencia a Marchas según Nivel Educativo",
+    subtitle = "Efectos marginales basados en el Modelo 4 (Regresión Logística)",
+    x = "Nivel Educativo Alcanzado",
+    y = "Probabilidad de Asistir a Marchas (%)",
+    caption = "Nota: Las barras representan intervalos de confianza al 95%. Estimaciones controladas por sexo y edad."
+  ) +
+theme_minimal() +
+  theme(
+    plot.title = element_text(face = "bold", size = 12),
+    axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1),
+    panel.grid.minor = element_blank()
+  )
+```
